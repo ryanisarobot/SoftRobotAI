@@ -1,0 +1,38 @@
+name: Willow INT review page tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/int_review*
+      - website/pages/2_INT_Review.py
+      - SoftRobotAI/pages/2_INT_Review.py
+      - tests/test_int_review.py
+      - .github/workflows/int-review-tests.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_int_review.py -v
+      - run: python -m py_compile website/int_review_core.py website/int_review_app.py website/pages/2_INT_Review.py SoftRobotAI/pages/2_INT_Review.py
+      - name: Check actual Streamlit page
+        run: |
+          pip install "streamlit>=1.67,<2"
+          python - <<'PY'
+          import os
+          from streamlit.testing.v1 import AppTest
+          os.environ['ROBOT_ADMIN_PASSWORD']='local-test-password-1234'
+          app=AppTest.from_file('SoftRobotAI/pages/2_INT_Review.py').run(timeout=30)
+          assert not app.exception, app.exception
+          assert any(w.label=='Administrator password' for w in app.text_input)
+          assert len(app.progress)==0 if hasattr(app,'progress') else True
+          app.text_input[0].set_value(os.environ['ROBOT_ADMIN_PASSWORD'])
+          app.button[0].click().run(timeout=30)
+          assert not app.exception, app.exception
+          assert any(w.label=='Your decision' for w in app.radio)
+          PY
