@@ -1,0 +1,43 @@
+name: Encrypt private INT review packet
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/int-review-access.yml
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact frozen packet and encrypt
+        run: |
+          test "$(git hash-object website/int_review_data.json)" = "95852f745210ce278e3cfe31d35ca79cbd28237e"
+          node <<'JS'
+          const fs=require('node:fs'),zlib=require('node:zlib'),crypto=require('node:crypto');
+          const raw=fs.readFileSync('website/int_review_data.json');
+          const key=crypto.randomBytes(32),iv=crypto.randomBytes(12);
+          const compressed=zlib.gzipSync(raw,{level:9});
+          const cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
+          const enc=Buffer.concat([cipher.update(compressed),cipher.final(),cipher.getAuthTag()]);
+          const dec=crypto.createDecipheriv('aes-256-gcm',key,iv);
+          dec.setAuthTag(enc.subarray(-16));
+          const restored=zlib.gunzipSync(Buffer.concat([dec.update(enc.subarray(0,-16)),dec.final()]));
+          if(!raw.equals(restored))throw Error('Encryption round-trip failed');
+          const bundle={version:'INT-FINAL-002C-access-v1',packet_blob:'95852f745210ce278e3cfe31d35ca79cbd28237e',algorithm:'AES-256-GCM',compression:'gzip',iv:iv.toString('base64'),ciphertext:enc.toString('base64')};
+          // This job and its logs are restricted to the existing private repo.
+          // The public website receives only the ciphertext bundle.
+          console.log('INT_REVIEW_ACCESS_BEGIN');
+          console.log(key.toString('hex'));
+          console.log('INT_REVIEW_ACCESS_END');
+          console.log('INT_REVIEW_BUNDLE_BEGIN');
+          const encoded=Buffer.from(JSON.stringify(bundle)).toString('base64');
+          for(let i=0;i<encoded.length;i+=3000)console.log('BUNDLE_CHUNK '+encoded.slice(i,i+3000));
+          console.log('INT_REVIEW_BUNDLE_END');
+          JS
